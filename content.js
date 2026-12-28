@@ -140,10 +140,16 @@
   `;
 
   function mountUI() {
-    if (ui) return ui;
+    if (ui && ui.host.isConnected) return ui;
+    if (ui) ui = null; // the page detached our host - rebuild it
     const host = document.createElement('div');
     host.id = '__api_source_tracer__';
-    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;';
+    // position:fixed makes this host its own stacking context, so the z-index
+    // on the tooltip inside only competes within it. The host itself has to
+    // out-rank the page, or anything with a positive z-index paints over us.
+    host.style.cssText =
+      'all:initial;position:fixed;top:0;left:0;width:0;height:0;' +
+      'pointer-events:none;z-index:2147483647;';
     const shadow = host.attachShadow({ mode: 'closed' });
 
     const style = document.createElement('style');
