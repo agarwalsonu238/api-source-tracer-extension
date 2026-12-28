@@ -1,0 +1,15 @@
+{
+  "name": "babel-plugin-api-source-tracer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dev-only JSX transform that stamps data-src and data-expr for the API Source Tracer extension.",
+  "main": "index.js",
+  "files": ["index.js", "loader.js", "README.md"],
+  "scripts": {
+    "test": "node test.js"
+  },
+  "peerDependencies": {
+    "@babel/core": "^7.0.0"
+  },
+  "license": "MIT"
+}

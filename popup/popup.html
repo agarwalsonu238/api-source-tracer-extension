@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>API Source Tracer</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        width: 260px;
+        padding: 14px;
+        background: #0f172a;
+        color: #e2e8f0;
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      h1 {
+        margin: 0 0 2px;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .sub { margin: 0 0 14px; color: #64748b; font-size: 11px; }
+      .toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        background: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      .toggle span { font-weight: 600; }
+      .switch { position: relative; width: 38px; height: 22px; flex: 0 0 auto; }
+      .switch input { opacity: 0; width: 0; height: 0; }
+      .slider {
+        position: absolute;
+        inset: 0;
+        background: #475569;
+        border-radius: 999px;
+        transition: background 120ms ease;
+      }
+      .slider::before {
+        content: "";
+        position: absolute;
+        width: 16px;
+        height: 16px;
+        left: 3px;
+        top: 3px;
+        background: #e2e8f0;
+        border-radius: 50%;
+        transition: transform 120ms ease;
+      }
+      input:checked + .slider { background: #38bdf8; }
+      input:checked + .slider::before { transform: translateX(16px); }
+      .status { margin-top: 12px; font-size: 11px; color: #94a3b8; }
+      .status b { color: #7dd3fc; font-weight: 600; }
+      .warn { margin-top: 12px; font-size: 11px; color: #fcd34d; }
+      .hint {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid #1e293b;
+        font-size: 11px;
+        color: #64748b;
+      }
+      kbd, code {
+        background: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 3px;
+        padding: 0 4px;
+        font-size: 10px;
+      }
+      #options {
+        display: block;
+        margin-top: 10px;
+        padding: 5px 10px;
+        background: transparent;
+        color: #94a3b8;
+        border: 1px solid #334155;
+        border-radius: 5px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      #options:hover { color: #e2e8f0; border-color: #475569; }
+    </style>
+  </head>
+  <body>
+    <h1>API Source Tracer</h1>
+    <p class="sub">Hover any text to trace its source.</p>
+
+    <label class="toggle">
+      <span id="label">Inspect Mode: OFF</span>
+      <span class="switch">
+        <input type="checkbox" id="toggle" />
+        <span class="slider"></span>
+      </span>
+    </label>
+
+    <div class="status" id="status">Checking page…</div>
+    <div class="warn" id="warn" hidden></div>
+
+    <div class="hint">
+      Reload the page after turning this on if it was already open.<br />
+      <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd> toggles · <kbd>Esc</kbd> exits<br />
+      <kbd>Alt</kbd>+click copies <code>file:line</code> ·
+      <kbd>Alt</kbd>+<kbd>Shift</kbd>+click opens VS Code
+      <button id="options" type="button">Options</button>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
