@@ -63,8 +63,8 @@ to tell whether the tracer is running and whether your app has fetched anything 
 | `page-tracer.js` | `MAIN`, `document_start` | Wraps `window.fetch` and `XMLHttpRequest`, indexes SSR/RSC payloads, flattens every value into `value -> { method, endpoint, keyPath }`, answers lookups |
 | `content.js` | `ISOLATED`, `document_idle` | Highlight box + tooltip, reads `data-src` / `data-expr`, queries the page world via `window.postMessage` |
 | `popup/` | — | ON/OFF toggle in `chrome.storage.local`, index stats |
-| `background.js` | service worker | `Alt+Shift+I` command, toolbar badge, registers the scripts on approved extra origins |
-| `options/` | — | Extra dev origins (with permission prompts) and the project root for VS Code links |
+| `background.js` | service worker | `Alt+Shift+I` command, toolbar badge |
+| `options/` | — | Project root for VS Code links |
 | `babel-plugin/` | build time | Dev-only JSX transform adding `data-src="file.tsx:line"` and `data-expr` (or `"HARDCODED"`) |
 
 **Nothing leaves the browser.** The index lives in page memory, is rebuilt on every reload, and
@@ -129,16 +129,6 @@ So a hovered token shows "no API match" rather than naming the endpoint it came 
 - the overlay lives in a closed shadow root with `pointer-events: none`, so it never steals clicks
 - index caps: 8k values per map, 6 sources per value, depth 12, 500 array items, 300 chars per value
 
-## Other dev hosts
-
-`localhost` and `127.0.0.1` work out of the box. For a staging host or a LAN IP, open **Options**,
-add the host, and approve Chrome's permission prompt — the service worker then registers the same
-two content scripts there via `chrome.scripting`. Removing the host (or revoking the permission in
-`chrome://extensions`) unregisters them again.
-
-Chrome match patterns have no concept of ports, so `http://192.168.1.5:3000` is stored as
-`http://192.168.1.5/*` and covers every port on that host.
-
 ## Known limitations
 
 - **Server-rendered values are indexed, but they are labelled by query, not by endpoint.** The
@@ -146,9 +136,13 @@ Chrome match patterns have no concept of ports, so `http://192.168.1.5:3000` is 
   path) instead of `GET /api/…`. Values computed into display strings on the server (a formatted
   date built in a Server Component, say) still will not match, because the raw value never reaches
   the browser in that form.
-- **Lookups are same-page `postMessage`.** Other scripts on the page could observe them. That is
-  fine for a dev tool on localhost; do not install this on a production profile you use for work
-  accounts, and only add dev hosts you trust under Options.
+- **localhost only, by design.** `http://localhost/*` and `http://127.0.0.1/*` are the only hosts
+  in the manifest, and there is no way to add another. On a production site the tracer would index
+  real customer data out of every JSON response, so the capability is absent rather than guarded.
+  (Chrome match patterns ignore ports, so every port on those hosts is covered.)
+- **Lookups are same-page `postMessage`.** Any script on the page can query the index; replies
+  carry `method`/`endpoint`/`keyPath` but never values. Acceptable for a dev tool on your own
+  machine — which is the only place it runs.
 - **Streaming and non-JSON responses are skipped** — SSE, `text/event-stream`, protobuf, blobs.
 - GraphQL responses index fine, but every operation shares the `/graphql` endpoint.
 
@@ -156,7 +150,8 @@ Chrome match patterns have no concept of ports, so `http://192.168.1.5:3000` is 
 
 - ~~**Phase 2** — dev-only build transform for file paths and hardcoded detection.~~ Done, see
   [`babel-plugin/`](babel-plugin/README.md) (Vite, Babel, and a Next.js webpack loader that keeps SWC).
-- ~~**Phase 3** — XHR/axios support, keyboard shortcut, Alt+Click actions, custom dev domains.~~ Done.
+- ~~**Phase 3** — XHR/axios support, keyboard shortcut, Alt+Click actions.~~ Done. Custom dev
+  domains were built and then removed: see [Known limitations](#known-limitations).
 - **Next** — Chrome Web Store (Unlisted) submission: screenshots, a privacy policy stating that all
   interception stays in local browser memory, and a single-purpose description. See section 5 of the
   implementation plan.
@@ -171,9 +166,8 @@ Teammates install it with the three steps under [Install](#install-unpacked). Fo
 Store (Unlisted) release, see section 5 of the implementation plan — the icons here are already
 the required 16/48/128 PNGs.
 
-Permissions requested: `storage` (the toggle and settings), `activeTab` (popup stats),
-`scripting` (registering the tracer on dev hosts you approve). Host access beyond `localhost` and
-`127.0.0.1` is optional and granted per host, by you, at the moment you add it.
+Permissions requested: `storage` (the toggle and the project root) and `activeTab` (popup stats).
+No host access beyond the `localhost` and `127.0.0.1` content scripts, and no way to grant any.
 
 `tools/generate-icons.py` regenerates those PNGs, and `babel-plugin/` is installed into your app,
 not into Chrome — neither belongs in the extension zip.

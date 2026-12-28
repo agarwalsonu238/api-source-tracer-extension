@@ -3,7 +3,6 @@
   'use strict';
 
   const STORAGE_KEY = 'inspectEnabled';
-  const ORIGINS_KEY = 'customOrigins';
   const BUILT_IN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i;
 
   const toggle = document.getElementById('toggle');
@@ -26,32 +25,18 @@
     chrome.storage.local.set({ [STORAGE_KEY]: on });
   });
 
-  function patternFor(rawUrl) {
-    try {
-      const url = new URL(rawUrl);
-      return `${url.protocol}//${url.hostname}/*`;
-    } catch (e) {
-      return '';
-    }
-  }
-
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs && tabs[0];
     if (!tab) return;
 
-    chrome.storage.local.get(ORIGINS_KEY, (state) => {
-      const extra = state[ORIGINS_KEY] || [];
-      const supported =
-        BUILT_IN.test(tab.url || '') || extra.includes(patternFor(tab.url || ''));
-      if (!supported) {
-        status.textContent = '';
-        warn.hidden = false;
-        warn.textContent =
-          'The tracer is not running here. It covers localhost and 127.0.0.1 — add this host under Options.';
-        return;
-      }
-      checkTab(tab);
-    });
+    if (!BUILT_IN.test(tab.url || '')) {
+      status.textContent = '';
+      warn.hidden = false;
+      warn.textContent =
+        'The tracer runs only on localhost and 127.0.0.1, so it is not active on this page.';
+      return;
+    }
+    checkTab(tab);
   });
 
   function checkTab(tab) {

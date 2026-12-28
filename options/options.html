@@ -72,25 +72,10 @@
   <body>
     <main>
       <h1>API Source Tracer</h1>
-      <p class="lede">Settings apply to every tab. Reload a page after changing them.</p>
-
-      <section>
-        <h2>Extra dev origins</h2>
-        <p class="help">
-          The tracer runs on <code>localhost</code> and <code>127.0.0.1</code> out of the box. Add a
-          staging host or a LAN IP here and Chrome will ask for permission. Ports are ignored —
-          <code>http://192.168.1.5:3000</code> becomes <code>http://192.168.1.5/*</code>, which covers
-          every port on that host. Only add hosts you trust: the tracer indexes their JSON responses in
-          page memory.
-        </p>
-        <div class="field">
-          <input id="origin" type="text" placeholder="https://staging.example.com" spellcheck="false" />
-          <button id="add">Add</button>
-        </div>
-        <ul id="list"></ul>
-        <p class="empty" id="empty">No extra origins yet.</p>
-        <div class="status" id="originStatus"></div>
-      </section>
+      <p class="lede">
+        The tracer runs only on <code>localhost</code> and <code>127.0.0.1</code>. Reload a page
+        after changing these settings.
+      </p>
 
       <section>
         <h2>Project root</h2>
