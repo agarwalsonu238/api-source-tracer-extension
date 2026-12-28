@@ -17,10 +17,14 @@
 
   const MAX_KEYS = 8000;          // per index map
   const MAX_SOURCES_PER_VALUE = 6;
-  const MAX_DEPTH = 12;
+  const MAX_DEPTH = 12;        // API responses
+  const SSR_MAX_DEPTH = 48;    // RSC trees nest far deeper than a JSON body
   const MAX_ARRAY_ITEMS = 500;
   const MAX_VALUE_LEN = 300;
   const MAX_SCAN_KEYS = 5000;     // substring fallback budget
+  const FLIGHT_MAX_TEXT = 8000000;
+  const FLIGHT_MAX_OBJECTS = 2000;
+  const FLIGHT_MAX_OBJECT = 400000;
 
   /** value -> [{ method, endpoint, keyPath, seq }] */
   const exactIndex = new Map();
@@ -89,7 +93,7 @@
     if (num !== null && num !== text) addTo(numericIndex, num, entry);
   }
 
-  function walk(node, path, method, endpoint, depth, seen, stamp) {
+  function walk(node, path, method, endpoint, depth, seen, stamp, maxDepth) {
     if (node === null || node === undefined) return;
 
     const type = typeof node;
@@ -97,18 +101,43 @@
       record(node, path || '(root)', method, endpoint, stamp);
       return;
     }
-    if (type !== 'object' || depth > MAX_DEPTH || seen.has(node)) return;
+    if (type !== 'object' || depth > maxDepth || seen.has(node)) return;
     seen.add(node);
 
     if (Array.isArray(node)) {
+      // React Flight element: ["$", type, key, props]. Index the props under the
+      // same path so key paths read `state.data...` and not `[3].state.data...`.
+      if (node.length === 4 && node[0] === '$') {
+        walk(node[3], path, method, endpoint, depth + 1, seen, stamp, maxDepth);
+        return;
+      }
       const len = Math.min(node.length, MAX_ARRAY_ITEMS);
       for (let i = 0; i < len; i++) {
-        walk(node[i], `${path}[${i}]`, method, endpoint, depth + 1, seen, stamp);
+        walk(node[i], `${path}[${i}]`, method, endpoint, depth + 1, seen, stamp, maxDepth);
       }
       return;
     }
 
+    // React Query dehydrated entry: label the subtree with its queryKey, which
+    // is far more useful than "the page's RSC payload".
+    if (node.queryKey && node.state && typeof node.state === 'object') {
+      // Reset the path: the React tree above the query is noise, and the
+      // endpoint already names the query. Paths read `data.pages[0]...`.
+      walk(
+        node.state.data,
+        'data',
+        method,
+        describeQueryKey(node.queryKey) || endpoint,
+        depth + 1,
+        seen,
+        stamp,
+        maxDepth
+      );
+      return;
+    }
+
     for (const key of Object.keys(node)) {
+      if (key === 'className' || key === 'style') continue; // presentational noise
       walk(
         node[key],
         path ? `${path}.${key}` : key,
@@ -116,7 +145,8 @@
         endpoint,
         depth + 1,
         seen,
-        stamp
+        stamp,
+        maxDepth
       );
     }
   }
@@ -133,12 +163,216 @@
   }
 
   function indexPayload(data, method, url) {
+    indexRaw(data, method, toEndpoint(url));
+  }
+
+  function indexRaw(data, method, endpoint, maxDepth) {
     try {
       const stamp = ++seq;
-      walk(data, '', String(method || 'GET').toUpperCase(), toEndpoint(url), 0, new WeakSet(), stamp);
+      walk(
+        data,
+        '',
+        String(method || 'GET').toUpperCase(),
+        endpoint,
+        0,
+        new WeakSet(),
+        stamp,
+        maxDepth || MAX_DEPTH
+      );
     } catch (e) {
       /* never surface indexing failures to the host app */
     }
+  }
+
+  function describeQueryKey(queryKey) {
+    try {
+      const text = JSON.stringify(queryKey);
+      if (!text) return '';
+      return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // --------------------------------------------------------- ssr / rsc bridge
+  // Server Components, getServerSideProps and React Query prefetches never go
+  // through window.fetch - their data arrives embedded in the document.
+
+  function ssrEndpoint(suffix) {
+    return `${location.pathname} (${suffix})`;
+  }
+
+  /**
+   * Escape raw control characters that sit inside JSON strings.
+   * Next.js payloads carry real newlines inside string values (multi-line copy
+   * written by users), which strict JSON.parse rejects.
+   */
+  function repairControlChars(text) {
+    let out = '';
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        out += ch;
+        continue;
+      }
+      const code = ch.charCodeAt(0);
+      if (inString && code < 0x20) {
+        out += '\\u' + code.toString(16).padStart(4, '0');
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+
+  /** Index of the `}` closing the object that opens at `start`, or -1. */
+  function balancedEnd(text, start, maxLength) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    const limit = Math.min(text.length, start + maxLength);
+    for (let i = start; i < limit; i++) {
+      const ch = text[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Pull every JSON object out of an arbitrary text blob and index it.
+   *
+   * React Flight is not line-oriented in practice: a single row can be tens of
+   * kilobytes and contain raw newlines, and content like "08:00 PM" parses as a
+   * row prefix. So we ignore the stream format entirely and scan for balanced
+   * JSON objects, skipping past each one we parse (the outermost match carries
+   * everything nested inside it).
+   */
+  function indexJsonIn(text, endpoint) {
+    if (!text || text.length > FLIGHT_MAX_TEXT) return;
+    let attempts = 0;
+    for (let i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) !== 123 /* { */ || text.charCodeAt(i + 1) !== 34 /* " */) continue;
+      const prev = i > 0 ? text[i - 1] : '';
+      if (prev && prev !== '[' && prev !== ',' && prev !== ':') continue;
+      if (++attempts > FLIGHT_MAX_OBJECTS) return;
+
+      const end = balancedEnd(text, i, FLIGHT_MAX_OBJECT);
+      if (end < 0) continue;
+      const slice = text.slice(i, end + 1);
+      if (slice.length < 40) continue;
+
+      let data;
+      try {
+        data = JSON.parse(repairControlChars(slice));
+      } catch (e) {
+        continue;
+      }
+      indexRaw(data, 'SSR', endpoint, SSR_MAX_DEPTH);
+      i = end; // everything nested is already indexed
+    }
+  }
+
+  /** Next.js App Router streams its payload through self.__next_f.push([1, chunk]). */
+  function installFlightHook() {
+    let buffer = '';
+    let scannedTo = 0;
+    let timer = 0;
+
+    const scan = () => {
+      timer = 0;
+      if (buffer.length === scannedTo) return;
+      scannedTo = buffer.length;
+      indexJsonIn(buffer, ssrEndpoint('RSC'));
+    };
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(scan, 50);
+    };
+    const take = (entry) => {
+      if (!entry || entry[0] !== 1 || typeof entry[1] !== 'string') return;
+      if (buffer.length + entry[1].length > FLIGHT_MAX_TEXT) return;
+      buffer += entry[1];
+      schedule();
+    };
+
+    try {
+      const flight = window.__next_f || (window.__next_f = []);
+      for (const entry of flight) take(entry); // anything pushed before we loaded
+      const nativePush = flight.push;
+      flight.push = function tracedFlightPush(entry) {
+        try {
+          take(entry);
+        } catch (e) {
+          /* tracing must never break hydration */
+        }
+        return nativePush.apply(this, arguments);
+      };
+    } catch (e) {
+      /* no flight stream on this page */
+    }
+
+    document.addEventListener('DOMContentLoaded', scan);
+    window.addEventListener('load', scan);
+  }
+
+  /** Pages Router __NEXT_DATA__, Remix/Nuxt state, and any inline JSON island. */
+  function indexInlineJson() {
+    try {
+      const scripts = document.querySelectorAll('script[type="application/json"]');
+      for (let i = 0; i < Math.min(scripts.length, 20); i++) {
+        const node = scripts[i];
+        const text = node.textContent || '';
+        if (!text || text.length > 2000000) continue;
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (e) {
+          continue;
+        }
+        indexRaw(data, 'SSR', ssrEndpoint(node.id || 'inline JSON'), SSR_MAX_DEPTH);
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  // Never let an SSR hook failure stop the fetch/XHR hooks below from installing.
+  try {
+    installFlightHook();
+    document.addEventListener('DOMContentLoaded', indexInlineJson);
+    window.addEventListener('load', indexInlineJson);
+  } catch (e) {
+    /* no document in this context */
   }
 
   // ------------------------------------------------------------ fetch bridge
@@ -148,6 +382,17 @@
       if (!response || typeof response.clone !== 'function') return;
       const contentType =
         (response.headers && response.headers.get('content-type')) || '';
+
+      // Next.js client navigations return a flight stream, not JSON.
+      if (/text\/x-component/i.test(contentType)) {
+        response
+          .clone()
+          .text()
+          .then((text) => indexJsonIn(text, `${toEndpoint(url)} (RSC)`))
+          .catch(() => {});
+        return;
+      }
+
       if (!/json/i.test(contentType)) return;
 
       response

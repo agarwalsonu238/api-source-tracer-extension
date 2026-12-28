@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>API Source Tracer — demo app</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0; padding: 40px 24px; background: #0b1120; color: #e2e8f0;
+        font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      main { max-width: 760px; margin: 0 auto; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      .lede { color: #64748b; margin: 0 0 28px; }
+      .card {
+        background: #111c33; border: 1px solid #1e293b; border-radius: 12px;
+        padding: 20px 22px; margin-bottom: 18px;
+      }
+      h2 { font-size: 15px; margin: 0 0 14px; }
+      .row { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px dashed #1e293b; }
+      .row:last-child { border-bottom: 0; }
+      .label { color: #94a3b8; }
+      .value { font-weight: 600; }
+      .chip { background: #064e3b; color: #6ee7b7; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+      .total { color: #7dd3fc; font-size: 16px; }
+      ul { list-style: none; margin: 0; padding: 0; }
+      li { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #1e293b; }
+      li:last-child { border-bottom: 0; }
+      .muted { color: #64748b; }
+      .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; }
+      button {
+        padding: 8px 14px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+        border-radius: 7px; font-size: 13px; cursor: pointer;
+      }
+      button:hover { border-color: #38bdf8; }
+      footer { color: #475569; font-size: 12px; margin-top: 30px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 data-src="demo/index.html:42" data-expr="HARDCODED">API Source Tracer — demo app</h1>
+      <p class="lede" data-src="demo/index.html:43" data-expr="HARDCODED">
+        Turn on Inspect Mode and hover the values below.
+      </p>
+
+      <div class="actions">
+        <button id="load-order">Refetch order (fetch)</button>
+        <button id="load-profile">Load profile (XHR)</button>
+        <button id="load-empty">Load notifications (empty)</button>
+      </div>
+
+      <section class="card">
+        <h2 data-src="demo/index.html:54" data-expr="HARDCODED">Order summary</h2>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:56" data-expr="HARDCODED">Order ID</span>
+          <span class="value" id="order-id" data-src="demo/index.html:57" data-expr="order.data.id"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:60" data-expr="HARDCODED">Status</span>
+          <span class="chip" id="order-status" data-src="demo/index.html:61" data-expr="order.data.status"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:64" data-expr="HARDCODED">Edge status</span>
+          <span class="value" id="meta-status" data-src="demo/index.html:65" data-expr="order.meta.status"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:68" data-expr="HARDCODED">Placed</span>
+          <span class="value" id="placed-at" data-src="demo/index.html:69" data-expr="order.data.placed_at"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:72" data-expr="HARDCODED">Arriving</span>
+          <span class="value" id="eta" data-src="demo/index.html:73" data-expr="order.data.estimated_delivery"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:76" data-expr="HARDCODED">Rider</span>
+          <span class="value" id="rider" data-src="demo/index.html:77" data-expr="order.data.rider.name"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 data-src="demo/index.html:82" data-expr="HARDCODED">Items</h2>
+        <ul id="items"></ul>
+      </section>
+
+      <section class="card">
+        <h2 data-src="demo/index.html:87" data-expr="HARDCODED">Bill</h2>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:89" data-expr="HARDCODED">Delivery fee</span>
+          <span class="value" id="fee" data-src="demo/index.html:90" data-expr="order.data.totals.delivery_fee"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:93" data-expr="HARDCODED">Packaging</span>
+          <span class="value" id="packaging" data-src="demo/index.html:94" data-expr="order.data.totals.packaging"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:97" data-expr="HARDCODED">Grand total</span>
+          <span class="value total" id="total" data-src="demo/index.html:98" data-expr="order.data.totals.grand_total"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:101" data-expr="HARDCODED">Coupons</span>
+          <span class="value muted" id="coupons" data-src="demo/index.html:102" data-expr="order.data.coupons.length"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 data-src="demo/index.html:107" data-expr="HARDCODED">Profile (loaded over XMLHttpRequest)</h2>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:109" data-expr="HARDCODED">Name</span>
+          <span class="value" id="user-name" data-src="demo/index.html:110" data-expr="profile.user.name"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:113" data-expr="HARDCODED">Plan</span>
+          <span class="value" id="user-plan" data-src="demo/index.html:114" data-expr="profile.user.plan"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:117" data-expr="HARDCODED">Unread</span>
+          <span class="value" id="unread" data-src="demo/index.html:118" data-expr="profile.user.unread_count"></span>
+        </div>
+        <div class="row">
+          <span class="label" data-src="demo/index.html:121" data-expr="HARDCODED">Default address</span>
+          <span class="value" id="address" data-src="demo/index.html:122" data-expr="profile.user.addresses[0].line"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 data-src="demo/index.html:127" data-expr="HARDCODED">No metadata at all</h2>
+        <p>This paragraph has no data-src, and its text never came from an API.</p>
+        <p id="untagged-dynamic">This one has no data-src but its value does come from the API.</p>
+      </section>
+
+      <footer data-src="demo/index.html:132" data-expr="HARDCODED">Need help? Ping #frontend.</footer>
+    </main>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const rupees = (n) => '₹' + Number(n).toLocaleString('en-IN');
+
+      function renderOrder(order) {
+        $('order-id').textContent = order.data.id;
+        $('order-status').textContent = order.data.status;
+        $('meta-status').textContent = order.meta.status;
+        $('placed-at').textContent = order.data.placed_at;
+        $('eta').textContent = order.data.estimated_delivery;
+        $('rider').textContent = order.data.rider.name;
+        $('fee').textContent = order.data.totals.delivery_fee;
+        $('packaging').textContent = order.data.totals.packaging;
+        $('total').textContent = rupees(order.data.totals.grand_total);
+        $('coupons').textContent = order.data.coupons.length
+          ? order.data.coupons.join(', ')
+          : 'No coupons applied';
+        $('untagged-dynamic').textContent = order.data.rider.vehicle;
+
+        const list = $('items');
+        list.textContent = '';
+        order.data.items.forEach((item, i) => {
+          const li = document.createElement('li');
+          li.innerHTML =
+            '<span data-src="demo/index.html:159" data-expr="item.name"></span>' +
+            '<span data-src="demo/index.html:160" data-expr="item.qty"></span>' +
+            '<span data-src="demo/index.html:161" data-expr="item.price"></span>';
+          li.children[0].textContent = item.name;
+          li.children[1].textContent = item.qty;
+          li.children[2].textContent = rupees(item.price);
+          list.appendChild(li);
+        });
+      }
+
+      function loadOrder() {
+        fetch('/api/orders/ORD-9921')
+          .then((r) => r.json())
+          .then(renderOrder);
+      }
+
+      // Deliberately XHR, the way axios does it under the hood.
+      function loadProfile() {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', '/api/profile');
+        xhr.onload = () => {
+          const profile = JSON.parse(xhr.responseText);
+          $('user-name').textContent = profile.user.name;
+          $('user-plan').textContent = profile.user.plan;
+          $('unread').textContent = profile.user.unread_count;
+          $('address').textContent = profile.user.addresses[0].line;
+        };
+        xhr.send();
+      }
+
+      $('load-order').addEventListener('click', loadOrder);
+      $('load-profile').addEventListener('click', loadProfile);
+      $('load-empty').addEventListener('click', () => {
+        fetch('/api/notifications').then((r) => r.json());
+      });
+
+      loadOrder();
+      loadProfile();
+    </script>
+  </body>
+</html>

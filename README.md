@@ -58,7 +58,7 @@ to tell whether the tracer is running and whether your app has fetched anything 
 
 | File | World | Job |
 | --- | --- | --- |
-| `page-tracer.js` | `MAIN`, `document_start` | Wraps `window.fetch`, clones JSON responses, flattens every value into `value -> { method, endpoint, keyPath }`, answers lookups |
+| `page-tracer.js` | `MAIN`, `document_start` | Wraps `window.fetch` and `XMLHttpRequest`, indexes SSR/RSC payloads, flattens every value into `value -> { method, endpoint, keyPath }`, answers lookups |
 | `content.js` | `ISOLATED`, `document_idle` | Highlight box + tooltip, reads `data-src` / `data-expr`, queries the page world via `window.postMessage` |
 | `popup/` | — | ON/OFF toggle in `chrome.storage.local`, index stats |
 | `background.js` | service worker | `Alt+Shift+I` command, toolbar badge, registers the scripts on approved extra origins |
@@ -82,6 +82,28 @@ with the expression — so `orderData.meta.status` picks `meta.status` over `dat
 page shows `"Active"` in both places. Up to 4 matches are kept; the tooltip shows the best one
 and a count of the rest.
 
+### Server-rendered data (Next.js, Remix, Nuxt)
+
+Server Components, `getServerSideProps` and server-side React Query prefetches never touch
+`window.fetch` — their data is embedded in the document instead. The tracer reads it from:
+
+- `self.__next_f` — the Next.js App Router flight stream, hooked at `document_start`
+- `?_rsc=` responses (`text/x-component`) from client-side navigations
+- any `<script type="application/json">` island, which covers Pages Router `__NEXT_DATA__`
+
+Flight payloads are not safely line-oriented — a single row can be 60 KB, contain raw newlines
+inside string values, and carry content (`08:00 PM – …`) that looks exactly like a row prefix. So
+the tracer ignores the stream format and scans for balanced JSON objects, repairing unescaped
+control characters before parsing and skipping past each object it parses.
+
+When the payload is a dehydrated React Query cache, the endpoint shown is the **query key**, which
+identifies the data far better than "the page's RSC payload" would:
+
+```
+api  SSR  ["hosts",{"q":"","location":"",…}]
+key  data.pages[0].items[0].name
+```
+
 ### Safety for the host app
 
 - the original `fetch` promise and response body are returned untouched; indexing reads a `clone()`
@@ -103,13 +125,11 @@ Chrome match patterns have no concept of ports, so `http://192.168.1.5:3000` is 
 
 ## Known limitations
 
-- **Server-side rendering.** Data fetched inside Next.js Server Components (or any SSR/RSC render,
-  including `getServerSideProps` payloads that arrive as part of the HTML) never passes through
-  the browser's `fetch` or `XMLHttpRequest`, so it is not in the index. Those elements still get
-  `file` and `HARDCODED`/expression info from `data-src` / `data-expr`; the `api` row will say no
-  match. To trace them you would have to serialise a trace map into the page from the server — out
-  of scope here. Client components fetching on mount (`useEffect`, SWR, React Query, axios) are
-  indexed normally.
+- **Server-rendered values are indexed, but they are labelled by query, not by endpoint.** The
+  browser never saw the HTTP call, so the tooltip shows `SSR` and the React Query key (or the page
+  path) instead of `GET /api/…`. Values computed into display strings on the server (a formatted
+  date built in a Server Component, say) still will not match, because the raw value never reaches
+  the browser in that form.
 - **Lookups are same-page `postMessage`.** Other scripts on the page could observe them. That is
   fine for a dev tool on localhost; do not install this on a production profile you use for work
   accounts, and only add dev hosts you trust under Options.
