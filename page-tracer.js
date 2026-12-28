@@ -568,6 +568,76 @@
     return out;
   }
 
+  // ---------------------------------------------------- react component probe
+  // React dev builds keep the owner chain on the fiber. React 19.0 dropped
+  // _debugSource, so there is no file:line to read here - but the component
+  // names are available, and they identify the source file in practice.
+
+  function nameOf(type) {
+    if (!type) return '';
+    if (typeof type === 'string') return '';            // host element, not a component
+    if (typeof type === 'function') return type.displayName || type.name || '';
+    if (typeof type === 'object') {
+      if (type.displayName) return type.displayName;
+      if (type.render) return type.render.displayName || type.render.name || '';
+      if (type.type) return nameOf(type.type);           // memo(forwardRef(...))
+    }
+    return '';
+  }
+
+  function fiberOf(element) {
+    for (const key in element) {
+      if (key.charCodeAt(0) === 95 && key.indexOf('__reactFiber$') === 0) return element[key];
+    }
+    return null;
+  }
+
+  /** Resolve the child-index path content.js sent, without touching the DOM. */
+  function elementAt(path) {
+    let node = document.documentElement;
+    for (let i = 0; i < path.length; i++) {
+      if (!node || !node.children) return null;
+      node = node.children[path[i]];
+    }
+    return node || null;
+  }
+
+  function componentChain(path) {
+    const element = elementAt(path);
+    if (!element) return { chain: [] };
+
+    let fiber = fiberOf(element);
+    if (!fiber) return { chain: [] };
+
+    const chain = [];
+    const push = (name) => {
+      if (!name || name === 'Unknown') return;
+      if (chain.length && chain[chain.length - 1] === name) return;
+      if (chain.indexOf(name) !== -1) return;
+      if (chain.length < 4) chain.push(name);
+    };
+
+    // The owner is the component whose JSX created this element - the one you
+    // would open to change the text.
+    let owner = fiber._debugOwner;
+    for (let i = 0; owner && i < 4; i++) {
+      push(nameOf(owner.type || owner.elementType));
+      owner = owner._debugOwner;
+    }
+
+    // Fall back to the render tree when owners are unavailable (production
+    // builds, or elements React did not create).
+    if (!chain.length) {
+      let node = fiber;
+      for (let i = 0; node && i < 30 && chain.length < 4; i++) {
+        push(nameOf(node.type || node.elementType));
+        node = node.return;
+      }
+    }
+
+    return { chain };
+  }
+
   // -------------------------------------------------------- message bridge
 
   window.addEventListener('message', (event) => {
@@ -579,6 +649,8 @@
     try {
       if (data.type === 'API_TRACER_LOOKUP') {
         payload = { matches: lookup(data.text, data.expr) };
+      } else if (data.type === 'API_TRACER_COMPONENT') {
+        payload = componentChain(data.path || []);
       } else if (data.type === 'API_TRACER_STATS') {
         payload = { values: exactIndex.size, responses: seq };
       } else {

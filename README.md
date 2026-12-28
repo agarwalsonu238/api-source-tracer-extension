@@ -20,10 +20,12 @@ and nobody remembers two weeks later which endpoint and which JSON key feed a gi
 Phases 1, 2 and 3 are implemented.
 
 - **The extension works standalone.** Endpoint + JSON key path lookup needs no changes to your app.
-- **The `file` row and hardcoded detection need the dev-only build plugin** in
+- **Without the build plugin you still get the component.** On a React dev build the tracer reads
+  the fiber's owner chain and shows `HostCard ‹ HostList ‹ SearchClient` — no changes to your app
+  at all. React 19.0 removed `_debugSource`, so there is no file:line to read from the page.
+- **Exact `file:line` needs the dev-only build plugin** in
   [`babel-plugin/`](babel-plugin/README.md), which stamps `data-src` / `data-expr` onto JSX in
-  development builds only. Without it the tooltip still shows the API and key, and the file row
-  reads *unknown*.
+  development builds only.
 
 ## Install (unpacked)
 

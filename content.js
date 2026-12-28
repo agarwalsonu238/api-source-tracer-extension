@@ -207,8 +207,10 @@
 
     if (info.src) {
       tip.appendChild(row('file', span('value file', info.src)));
+    } else if (info.chain && info.chain.length) {
+      tip.appendChild(row('component', span('value file', info.chain.join(' ‹ '))));
     } else {
-      tip.appendChild(row('file', span('value muted', 'unknown — dev build plugin not installed')));
+      tip.appendChild(row('file', span('value muted', 'unknown — add the dev build plugin for file:line')));
     }
 
     if (info.expr === 'HARDCODED') {
@@ -319,6 +321,7 @@
 
   function describe(info) {
     if (info.src) return info.src;
+    if (info.chain && info.chain.length) return `<${info.chain[0]}>`;
     const top = info.matches && info.matches[0];
     if (top) return `${top.method} ${top.endpoint} -> ${top.keyPath}`;
     return info.text || '';
@@ -411,6 +414,21 @@
     return text.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT_LEN);
   }
 
+  /** Child-index path from <html>, so the page world can resolve the same node. */
+  function elementPath(el) {
+    const path = [];
+    let node = el;
+    while (node && node !== document.documentElement) {
+      const parent = node.parentElement;
+      if (!parent) return [];
+      const index = Array.prototype.indexOf.call(parent.children, node);
+      if (index < 0) return [];
+      path.unshift(index);
+      node = parent;
+    }
+    return path;
+  }
+
   function readMeta(el) {
     const srcEl = el.closest('[data-src]');
     const exprEl = el.closest('[data-expr]');
@@ -433,14 +451,22 @@
 
     highlight(el);
 
-    let matches = [];
-    if (text && meta.expr !== 'HARDCODED') {
-      const reply = await ask('API_TRACER_LOOKUP', { text, expr: meta.expr });
-      if (currentTarget !== el) return; // pointer moved on while we waited
-      matches = reply.matches || [];
-    }
+    const lookups = [
+      text && meta.expr !== 'HARDCODED'
+        ? ask('API_TRACER_LOOKUP', { text, expr: meta.expr })
+        : Promise.resolve({}),
+      meta.src ? Promise.resolve({}) : ask('API_TRACER_COMPONENT', { path: elementPath(el) })
+    ];
+    const [apiReply, componentReply] = await Promise.all(lookups);
+    if (currentTarget !== el) return; // pointer moved on while we waited
 
-    render({ src: meta.src, expr: meta.expr, text, matches });
+    render({
+      src: meta.src,
+      expr: meta.expr,
+      text,
+      matches: apiReply.matches || [],
+      chain: componentReply.chain || []
+    });
   }
 
   function onMouseOver(event) {
