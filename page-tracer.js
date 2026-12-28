@@ -22,6 +22,29 @@
   const MAX_ARRAY_ITEMS = 500;
   const MAX_VALUE_LEN = 300;
   const MAX_SCAN_KEYS = 5000;     // substring fallback budget
+
+  /**
+   * Never index these. Matching is per word, so `apiKey`, `api_key`, `AUTH_TOKEN`
+   * and `user.credentials.password` are all caught, while `author`, `monkey` and
+   * `keyboard` are not. A match skips the whole subtree, so `credentials.email`
+   * goes too.
+   */
+  const SENSITIVE_WORDS = new Set([
+    'password', 'passwd', 'pwd',
+    'secret', 'secrets',
+    'token', 'tokens', 'jwt', 'bearer', 'refreshtoken',
+    'auth', 'authorization', 'authentication',
+    'credential', 'credentials',
+    'key', 'keys', 'apikey', 'accesskey', 'privatekey', 'signature',
+    'session', 'sessionid', 'cookie', 'cookies',
+    'otp', 'cvv', 'cvc', 'pin',
+    'ssn', 'passport', 'aadhaar',
+    'salt', 'hash'
+  ]);
+
+  // A JWT or a long opaque blob is a secret whatever the field is called.
+  const JWT_SHAPE = /^ey[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\./;
+  const OPAQUE_SHAPE = /^[A-Za-z0-9_\-+/=.]{40,}$/;
   const FLIGHT_MAX_TEXT = 8000000;
   const FLIGHT_MAX_OBJECTS = 2000;
   const FLIGHT_MAX_OBJECT = 400000;
@@ -42,10 +65,35 @@
 
   // ---------------------------------------------------------------- indexing
 
+  function isSensitiveKey(key) {
+    if (!key) return false;
+    const words = String(key)
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/);
+    for (let i = 0; i < words.length; i++) {
+      if (words[i] && SENSITIVE_WORDS.has(words[i])) return true;
+    }
+    return false;
+  }
+
+  function isSensitiveValue(text) {
+    return JWT_SHAPE.test(text) || OPAQUE_SHAPE.test(text);
+  }
+
+  /**
+   * "₹1,240.00" -> "1240", "12%" -> "12", "0" -> "0".
+   * Returns null unless the whole string is a number once separators and a
+   * currency symbol are removed - stripping every non-digit instead would turn
+   * "hunter2" into 2 and match it against any value of 2.
+   */
   function normalizeNumeric(text) {
     if (!/\d/.test(text)) return null;
-    const cleaned = text.replace(/[^0-9.-]/g, '');
-    if (!cleaned || !/\d/.test(cleaned)) return null;
+    const cleaned = text
+      .replace(/[\s,\u00A0]/g, '')
+      .replace(/^[$€£¥₹₩₽#+]+/, '')
+      .replace(/[%$€£¥₹₩₽]+$/, '');
+    if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
     const n = Number(cleaned);
     return Number.isFinite(n) ? String(n) : null;
   }
@@ -82,6 +130,7 @@
   function record(value, keyPath, method, endpoint, stamp) {
     const text = String(value).trim();
     if (!text || text.length > MAX_VALUE_LEN) return;
+    if (isSensitiveValue(text)) return;
 
     const entry = { method, endpoint, keyPath, seq: stamp };
     addTo(exactIndex, text, entry);
@@ -138,6 +187,7 @@
 
     for (const key of Object.keys(node)) {
       if (key === 'className' || key === 'style') continue; // presentational noise
+      if (isSensitiveKey(key)) continue; // secrets, and everything under them
       walk(
         node[key],
         path ? `${path}.${key}` : key,

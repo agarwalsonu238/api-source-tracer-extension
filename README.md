@@ -106,6 +106,20 @@ api  SSR  ["hosts",{"q":"","location":"",…}]
 key  data.pages[0].items[0].name
 ```
 
+### What is never indexed
+
+Credential-shaped data is dropped before it reaches the index:
+
+- **By key**, matched per word, so `apiKey`, `api_key`, `AUTH_TOKEN` and
+  `user.credentials.password` are all caught while `author`, `monkey` and `keyboard` are not.
+  A match skips the **whole subtree**, so `credentials.email` goes with it.
+  Words: password, secret, token, jwt, bearer, auth, credential, key, signature, session,
+  cookie, otp, cvv, pin, ssn, passport, aadhaar, salt, hash.
+- **By shape**, for anything that is a secret whatever the field is called: JWTs
+  (`eyJ…`) and opaque blobs of 40+ characters with no spaces.
+
+So a hovered token shows "no API match" rather than naming the endpoint it came from.
+
 ### Safety for the host app
 
 - the original `fetch` promise and response body are returned untouched; indexing reads a `clone()`
